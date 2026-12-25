@@ -14,3 +14,10 @@ WLAN und Kontozuordnung werden in der App eingerichtet, nicht im Quellcode.
 
 Die [vollständige Anleitung](../README.md) enthält Einrichtung, LED-Signale,
 Werksreset, Besitzerwechsel und Lösungen für häufige Fehler.
+
+Für automatische Tagesaufnahmen ab HeatSync 2.1 muss auch
+`DailyRecordingJournal.h` im Sketchordner liegen. Die Auswahl der Werte,
+Aufnahmezeit und Bezugsdatum erfolgt in der App. Der begrenzte lokale Speicher
+behält vorgemerkte Messungen über Neustarts und Uploadfehler hinweg, bis der
+Server ihren Tagesdatensatz bestätigt. Ein normaler Upload ohne Flash-Erase
+erhält den Speicher; ein Werksreset löscht ihn.

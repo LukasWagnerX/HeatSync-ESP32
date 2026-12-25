@@ -45,6 +45,9 @@ static int cloudRequest(const String &endpoint, const String &post, String &body
   HTTPClient http; http.setTimeout(8000); http.setConnectTimeout(3500); http.setReuse(false);
   if (!http.begin(secure, serviceURL + endpoint)) return -1;
   http.addHeader("X-HeatSync-Token", deviceToken); http.addHeader("X-HeatSync-Heater", heaterID);
+  http.addHeader("X-HeatSync-Features", "daily-recording-v1");
+  const String dailyRevision = dailyPlanRevision();
+  if (dailyRevision.length() == 64) http.addHeader("X-HeatSync-Daily-Revision", dailyRevision);
   http.addHeader("Cache-Control", "no-store");
   int code;
   if (file) { http.addHeader("Content-Type", "application/json"); code = http.sendRequest("POST", file, file->size()); }

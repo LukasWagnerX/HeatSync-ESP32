@@ -150,7 +150,29 @@ uint32_t lastBleInteraction = 0;
 void notifyBleStatus(String message = "");
 void releaseBleAfterSetup();
 bool applyReadingPriorities(const String &body);
+String dailyPlanRevision();
 #include "CloudTransport.h"
+#include "DailyRecordingJournal.h"
+static HeatSyncDailyJournal dailyJournal("/spiffs/heatsync-daily-");
+static uint32_t lastDailyReplay = 0;
+static bool ensureDailyJournal() {
+  if (serviceURL.isEmpty() || heaterID.isEmpty() || physicalFactoryResetRequested.load()) return false;
+  return dailyJournal.begin(std::string((serviceURL + "|" + heaterID).c_str()));
+}
+String dailyPlanRevision() {
+  return ensureDailyJournal() ? String(dailyJournal.revision().c_str()) : String("");
+}
+static void retryDailyRecording() {
+  if (!ensureDailyJournal() || (lastDailyReplay && millis() - lastDailyReplay < 15000)) return;
+  const std::string payload = dailyJournal.replay(time(nullptr));
+  if (payload.empty()) return;
+  lastDailyReplay = millis();
+  String response;
+  runtimePhase.store(8);
+  const int code = cloudRequest("/daily_replay.php", String(payload.c_str()), response);
+  runtimePhase.store(0);
+  if (code >= 200 && code < 300) applyReadingPriorities(response);
+}
 
 void setLastError(const String &message) {
   lastError = message;
@@ -521,7 +543,13 @@ void discoverMenu() {
   if (etaPointCount == 0) setLastError("Keine ETA-Werte im Menue erkannt");
 }
 
-size_t writeUploadValues(const String &xml, Print &file, size_t valueCount, const char *pointName, const char *pointGroup, const char *pointPath) {
+static bool heatSyncHasObservationWindow(time_t observedStartAt, time_t observedAt) {
+  // Both ends must have a usable UTC clock (2024-01-01 or later).
+  return observedStartAt >= 1704067200LL && observedAt >= observedStartAt;
+}
+
+size_t writeUploadValues(const String &xml, Print &file, size_t valueCount, const char *pointName, const char *pointGroup, const char *pointPath, time_t observedStartAt = 0) {
+  const time_t observedAt = time(nullptr);
   int pos = 0;
   while (true) {
     int variableStart = xml.indexOf("<variable ", pos);
@@ -558,9 +586,14 @@ size_t writeUploadValues(const String &xml, Print &file, size_t valueCount, cons
     valueJSON["uri"] = uri; valueJSON["name"] = displayName;
     valueJSON["group"] = displayGroup; valueJSON["path"] = displayPath;
     valueJSON["strValue"] = strValue; valueJSON["raw"] = raw; valueJSON["unit"] = unit;
+    if (heatSyncHasObservationWindow(observedStartAt, observedAt)) {
+      valueJSON["observedStartAt"] = (long long) observedStartAt;
+      valueJSON["observedAt"] = (long long) observedAt;
+    }
     if (decPlaces.length()) valueJSON["decPlaces"] = decPlaces.toInt();
     if (scaleFactor.length()) valueJSON["scaleFactor"] = scaleFactor.toFloat();
     if (advTextOffset.length()) valueJSON["advTextOffset"] = advTextOffset.toInt();
+    if (ensureDailyJournal()) dailyJournal.observe(valueJSON.as<JsonObjectConst>(), observedAt);
     serializeJson(valueJSON, file);
     valueCount++;
     pos = close + closeTag.length();
@@ -599,11 +632,15 @@ bool fetchPrioritiesFromWeb() {
 }
 
 bool applyReadingPriorities(const String &body) {
-  if (body.length() > 32000) return false;
+  if (body.length() > 65536) return false;
   JsonDocument document;
   if (deserializeJson(document, body)) return false;
   JsonObject root = document["priorities"].is<JsonObject>() ? document["priorities"].as<JsonObject>() : document.as<JsonObject>();
   if (!root["uris"].is<JsonArray>()) return false;
+  if (document["dailyRecordingError"].isNull() && ensureDailyJournal()) {
+    if (root["dailyRecording"].is<JsonObject>()) dailyJournal.update(root["dailyRecording"].as<JsonObjectConst>(), document["dailyRecordingAcknowledged"].as<JsonArrayConst>(), time(nullptr));
+    else dailyJournal.acknowledge(document["dailyRecordingAcknowledged"].as<JsonArrayConst>(), time(nullptr));
+  }
   auto parseUriArray = [&](const char *keyName, std::vector<String> &out) {
     for (JsonVariant value : root[keyName].as<JsonArray>()) {
       if (!value.is<const char *>() || out.size() >= 64) continue;
@@ -772,16 +809,21 @@ bool pollHeatSyncAndUpload() {
       HeatSyncPoint point{};
       if (pointsFile.read((uint8_t *) &point, sizeof(point)) != sizeof(point)) break;
       runtimePhase.store(2);
+      const time_t observedStartAt = time(nullptr);
       String xml = httpGetPlain(etaBaseUrl + "/user/var" + String(point.uri), 2500);
       pointReadAt[pointIndex] = millis();
       runtimePhase.store(3);
       if (HEATSYNC_TRACE_REQUESTS) Serial.printf("ETA GET %s Bytes: %u\n", point.uri, (unsigned) xml.length());
-      valueCount = writeUploadValues(xml, uploadFile, valueCount, point.name, point.group, point.path);
+      valueCount = writeUploadValues(xml, uploadFile, valueCount, point.name, point.group, point.path, observedStartAt);
       server.handleClient();
       if (i + 1 < HEATSYNC_VALUES_PER_BATCH) delay(HEATSYNC_REQUEST_GAP_MS);
     }
     nextPointIndex = normalIndex;
-    uploadFile.print("]}");
+    uploadFile.print("],\"dailyRecordingStatus\":{\"pendingCount\":");
+    uploadFile.print(dailyJournal.pendingCount());
+    uploadFile.print(",\"error\":\"");
+    uploadFile.print(jsonEscape(String(dailyJournal.diagnostic().c_str())));
+    uploadFile.print("\"}}");
     pointsFile.close();
   } else {
     if (pointsFile) pointsFile.close();
@@ -983,6 +1025,8 @@ void handleStatus() {
   json.remove(json.length() - 1);
   json += ",\"uptimeSeconds\":" + String(millis() / 1000);
   json += ",\"lastUploadSeconds\":" + (lastUploadAt == 0 ? String("null") : String((millis() - lastUploadAt) / 1000));
+  json += ",\"dailyPendingCount\":" + String(dailyJournal.pendingCount());
+  json += ",\"dailyRecordingError\":\"" + jsonEscape(String(dailyJournal.diagnostic().c_str())) + "\"";
   json += ",\"freeHeap\":" + String(ESP.getFreeHeap());
   json += ",\"lastRecoveryPhase\":" + String(lastRecoveryPhase);
   json += ",\"loopRecoveryEnabled\":" + String(runtimeWatchdogArmed.load() ? "true" : "false") + "}";
@@ -1371,12 +1415,15 @@ void setup() {
   pinMode(STATUS_LED_PIN, OUTPUT);
   digitalWrite(STATUS_LED_PIN, STATUS_LED_ACTIVE_HIGH ? LOW : HIGH);
   delay(500);
-  if (!SPIFFS.begin(true)) {
+  loadConfig();
+  // Never auto-format an owned device's pending daily recordings on mount errors.
+  bool storageReady = SPIFFS.begin(false);
+  if (!storageReady && deviceToken.isEmpty() && heaterID.isEmpty()) storageReady = SPIFFS.format() && SPIFFS.begin(false);
+  if (!storageReady) {
     setLastError("ESP32-Speicher konnte nicht gestartet werden");
   }
   SPIFFS.remove(HEATSYNC_UPLOAD_FILE);
   pinMode(SETUP_BUTTON_PIN, INPUT_PULLUP);
-  loadConfig();
   factoryResetID = prefs.getString("factoryReset", "");
   if (!factoryResetID.isEmpty()) statusLEDMode = StatusLEDMode::resetPending;
   if (xTaskCreate(monitorFactoryResetButton, "factory-reset", 3072, nullptr, 1, nullptr) != pdPASS) {
@@ -1477,6 +1524,7 @@ void loop() {
     lastPoll = millis();
     pollHeatSyncAndUpload();
   }
+  if (WiFi.status() == WL_CONNECTED && !physicalFactoryResetRequested.load()) retryDailyRecording();
   runtimePhase.store(7);
   if (!physicalFactoryResetRequested.load()) processControlCommands();
   runtimePhase.store(0);
