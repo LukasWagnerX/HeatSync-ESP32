@@ -13,6 +13,7 @@ musst keine WLAN-Passwörter, Serveradressen oder API-Schlüssel im Code eintrag
 ## Inhalt
 
 - [Voraussetzungen](#voraussetzungen)
+- [Automatische Tagesaufzeichnung](#automatische-tagesaufzeichnung-ab-heatsync-21)
 - [Firmware installieren](#firmware-installieren)
 - [In HeatSync einrichten](#in-heatsync-einrichten)
 - [Werte, Aktualisierung und bekannte Statuswerte](#werte-aktualisierung-und-bekannte-statuswerte)
@@ -161,7 +162,7 @@ Die Status-LED blinkt während der offenen Bluetooth-Einrichtung langsam.
 
 Der Assistent führt dich durch vier Schritte:
 
-1. **ESP32 koppeln:** In HeatSync anmelden, Pro aktivieren und **ESP32 hinzufügen**
+1. **ESP32 koppeln:** In HeatSync anmelden, **ESP32 hinzufügen**
    öffnen. **HeatSync ESP32** auswählen. Bluetooth am iPhone muss aktiviert und
    für HeatSync erlaubt sein. Eine eventuelle iOS-Kopplungsbestätigung akzeptieren;
    es ist kein PIN und kein USB-Pairingkey einzutragen.
@@ -349,6 +350,7 @@ HeatSync ist ein unabhängiges Projekt und kein offizielles Produkt von ETA.
 HeatSync_ESP32/
   HeatSync_ESP32.ino       Start, Bluetooth-Einrichtung, Wertebaum und Leseumlauf
   CloudTransport.h        HTTPS und Prüfung signierter Gerätekonfigurationen
+  DailyRecordingJournal.h Dauerhafter Zwischenspeicher fälliger Tagesaufnahmen
   HeatSyncCA.h            Öffentliche HTTPS-Vertrauensanker
   ProvisioningPublicKey.h Öffentlicher Prüfschlüssel für die Einrichtung
   HeatSyncControls.h      Prüfung und Ausführung berechtigter Ein-/Aus-Befehle
