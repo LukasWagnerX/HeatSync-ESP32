@@ -50,11 +50,44 @@ aktivierter lokaler REST-API**. Der verfügbare Wertebaum hängt von der Anlage 
 Die Heizung und der ESP32 müssen sich gegenseitig im LAN erreichen können;
 Gastnetz-Isolation oder getrennte Netze können das verhindern.
 
-Für die ESP32-Anbindung brauchst du ein HeatSync-Konto und **HeatSync Pro**.
-Die Hardware ist im Pro-Kauf nicht enthalten. Ohne ESP32 reicht die Gratisversion
-für die rein lokale, lesende Anzeige aus; Pro ohne ESP32 bietet Werbefreiheit.
-Die zusätzlichen Fernzugriffs- und Hintergrundfunktionen benötigen den
-eingerichteten ESP32 sowie eine funktionierende Internetverbindung.
+Die ESP32-Einrichtung und Kontoverknüpfung sind mit einem HeatSync-Konto kostenlos.
+Im Heimnetz reicht die Gratisversion für die lokale, lesende Anzeige aus.
+**HeatSync Pro** ergänzt Fernzugriff, Statistiken, Widgets, Live Activities und
+Benachrichtigungen und entfernt Werbung. Die Hardware ist im Pro-Kauf nicht
+enthalten. Für die Cloud-Funktionen benötigt HeatSync eine eingerichtete,
+erreichbare Datenquelle: diesen ESP32 oder die in der App angebotene VPN-Anbindung.
+
+Die grundsätzliche ETA-Touch-Anbindung wurde im bestehenden HeatSync-Betrieb
+getestet. Welche Werte zur Verfügung stehen, hängt von der jeweiligen Anlage ab.
+
+## Automatische Tagesaufzeichnung ab HeatSync 2.1
+
+Unter **Statistik → Tagesaufnahmen** lassen sich mit Pro einzelne numerische
+Werte, ihre tägliche Aufnahmezeit und die Heizungszeitzone auswählen.
+Für **Solarertrag gestern** wählst du den **Vortag** als Bezugsdatum. Die Uhrzeit
+muss so gewählt werden, dass die Heizung ihren Vortagswert bereits aktualisiert
+hat. Ein optionaler Außenfühler wird mit seiner tatsächlichen Messzeit ergänzt.
+Die App bietet Tages-, Wochen-, Monats- und Jahresansichten sowie TXT-/CSV-Export.
+
+Diese Firmware ergänzt eindeutige Messzeitpunkte und einen begrenzten lokalen
+Tageswert-Speicher. Eine gültige Messung wird vor dem Upload vorgemerkt und erst
+nach Serverbestätigung entfernt. Wiederholte Übertragungen erzeugen keinen
+zweiten Eintrag für denselben Wert und Bezugsdatum. Zwei geprüfte Dateistände
+schützen den zuletzt abgeschlossenen Schreibstand bei einer unterbrochenen
+Folgeaktualisierung. Aufnahmepläne werden nur bei Änderungen neu übertragen.
+
+Der Speicher hält höchstens **64 Tageskandidaten für sieben Tage**. Zuvor
+empfangene Aufnahmepläne gelten für **heute und morgen**. Für neue Aufnahmen
+müssen die ETA erreichbar und die Uhr synchronisiert sein. Fehlende Messungen
+werden nicht als Null gespeichert. Ohne gültigen Aufnahmeplan entstehen keine
+neuen lokalen Tagesaufnahmen. Ein voller Speicher verdrängt keine älteren
+Kandidaten und kann nach Wiederverbindung weiterhin übertragen werden.
+
+Bei einem normalen Firmware-Update **keinen vollständigen Flash-Erase** ausführen,
+wenn vorgemerkte Tageswerte erhalten bleiben sollen. Ein Werksreset löscht sie
+ausdrücklich. Die Firmware formatiert den Speicher eines bereits eingerichteten
+Geräts bei einem Mount-Fehler nicht automatisch. Speicherfehler erscheinen im
+Gerätestatus und bei noch ausstehenden Tagesaufnahmen in der App.
 
 ## Firmware installieren
 
